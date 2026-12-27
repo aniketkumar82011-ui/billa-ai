@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys & secrets (NEVER commit!)
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+!.env.example
+backend/node_modules/
+google-services.local.json
+service-account*.json
+*-adminsdk-*.json
+
+# APK outputs from local builds (attach via GitHub Releases / Actions artifacts)
+*.apk
+*.aab
+
+# OS
+.DS_Store
+Thumbs.db

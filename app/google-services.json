@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "311158993533",
+    "project_id": "total-kit-g3zd3",
+    "storage_bucket": "total-kit-g3zd3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:311158993533:android:05a4150d7fade10bd1f714",
+        "android_client_info": {
+          "package_name": "com.aniket.ai"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "311158993533-mvrorq5vnap0r5r409hommodsrpcq8l2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxM8-ifA1QsNuFHGj-5zUhvt_G-E_ZWZM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "311158993533-mvrorq5vnap0r5r409hommodsrpcq8l2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:311158993533:android:24c5b596d7dd2e57d1f714",
+        "android_client_info": {
+          "package_name": "com.billa.ai"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "311158993533-mvrorq5vnap0r5r409hommodsrpcq8l2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxM8-ifA1QsNuFHGj-5zUhvt_G-E_ZWZM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "311158993533-mvrorq5vnap0r5r409hommodsrpcq8l2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

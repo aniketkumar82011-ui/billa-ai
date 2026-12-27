@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BILLA</string>
+    <string name="accessibility_service_label">BILLA Assistant Control</string>
+    <string name="accessibility_service_description">User-authorized assistant navigation helper for BILLA. Helps scroll screens, go back/home, and open notifications only when Aniket asks. Never reads passwords or bypasses security.</string>
+    <string name="notification_service_label">BILLA Notification Reader</string>
+</resources>

@@ -1,0 +1,435 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (ANIKET AI 3.0 — database: aniket-ai-db)
+// ===============================================================
+//
+// Source of truth: firebase-blueprint.json
+// All collections are strictly scoped to the authenticated owner:
+//   request.auth != null && request.auth.uid == userId
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - displayName: string (required, 1..100 chars)
+//   - email: string (optional, 0..254 chars; valid email format if non-empty; omitted/empty allowed for anonymous auth)
+//   - preferredLanguage: string (required, enum: ['hi-IN', 'en-IN', 'hinglish'])
+//   - voiceEnabled: bool (required)
+//   - continuousMode: bool (optional)
+//   - memoryEnabled: bool (required)
+//   - speechRate: number (optional, 0.5..2.0)
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// Collection: /users/{userId}/conversations/{conversationId}
+// Document ID: auto-generated or client-assigned conversation ID
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - language: string (optional, enum: ['hi-IN', 'en-IN', 'hinglish'])
+//   - messageCount: int (required, 0..1000000)
+//   - lastMessagePreview: string (optional, 0..500 chars)
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// Collection: /users/{userId}/conversations/{conversationId}/messages/{messageId}
+// Document ID: auto-generated or client-assigned message ID
+// Fields:
+//   - role: string (required, enum: ['user', 'assistant'])
+//   - text: string (required, 1..32000 chars)
+//   - language: string (optional, 0..32 chars)
+//   - actionTaken: string (optional, 0..500 chars)
+//   - interactionId: string (optional, 0..128 chars)
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//
+// Collection: /users/{userId}/memories/{memoryId}
+// Document ID: auto-generated or client-assigned memory ID
+// Fields:
+//   - content: string (required, 1..8000 chars)
+//   - category: string (required, enum: ['preference', 'project', 'fact', 'instruction', 'reminder'])
+//   - importance: int (required, 1..5)
+//   - source: string (optional, 0..200 chars)
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// Collection: /users/{userId}/tasks/{taskId}
+// Document ID: auto-generated or client-assigned task ID
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - description: string (optional, 0..8000 chars)
+//   - completed: bool (required)
+//   - priority: string (required, enum: ['low', 'medium', 'high'])
+//   - dueAt: string (optional, empty or ISO 8601 date/date-time, <= 64 chars) | timestamp
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// Collection: /users/{userId}/notes/{noteId}
+// Document ID: auto-generated or client-assigned note ID
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - content: string (required, 0..8000 chars)
+//   - pinned: bool (required)
+//   - tags: list<string> (optional, <= 20 items, each string 1..50 chars)
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// Collection: /users/{userId}/schedules/{scheduleId}
+// Document ID: auto-generated or client-assigned schedule ID
+// Fields:
+//   - platform: string (required, enum: ['youtube', 'instagram'])
+//   - title: string (required, 1..200 chars)
+//   - caption: string (optional, 0..8000 chars)
+//   - hashtags: list<string> (optional, <= 30 items, each string 1..50 chars)
+//   - scheduledFor: string (optional, empty or ISO 8601 date/date-time, <= 64 chars) | timestamp
+//   - status: string (required, enum: ['draft', 'scheduled', 'published'])
+//   - createdAt: string (ISO 8601 date-time) | timestamp (required, immutable on update)
+//   - updatedAt: string (ISO 8601 date-time) | timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Authentication & Ownership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    // Uses character classes ([.] and trailing -) with no backslash escapes
+    // so patterns compile cleanly in the Firestore rules compiler.
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) ||
+        (data[field] is string &&
+          data[field].size() <= 254 &&
+          (data[field].size() == 0 || isValidEmail(data[field])));
+    }
+
+    function isValidDateTimeString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$");
+    }
+
+    function isValidDateOrDateTimeString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 64 &&
+        (dateStr.size() == 0 ||
+          dateStr.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?$"));
+    }
+
+    function isValidDateTime(val) {
+      return val is timestamp || isValidDateTimeString(val);
+    }
+
+    function isValidOptionalDueDate(data, field) {
+      return !(field in data) ||
+        data[field] is timestamp ||
+        isValidDateOrDateTimeString(data[field]);
+    }
+
+    function isValidLanguage(lang) {
+      return lang is string && lang in ['hi-IN', 'en-IN', 'hinglish'];
+    }
+
+    function isCreatedAtUnchanged() {
+      return request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidStringItemAt(items, idx, minLen, maxLen) {
+      return items.size() <= idx ||
+        (items[idx] is string &&
+          items[idx].size() >= minLen &&
+          items[idx].size() <= maxLen);
+    }
+
+    function isValidTagList(tags) {
+      return tags is list &&
+        tags.size() <= 20 &&
+        isValidStringItemAt(tags, 0, 1, 50) &&
+        isValidStringItemAt(tags, 1, 1, 50) &&
+        isValidStringItemAt(tags, 2, 1, 50) &&
+        isValidStringItemAt(tags, 3, 1, 50) &&
+        isValidStringItemAt(tags, 4, 1, 50) &&
+        isValidStringItemAt(tags, 5, 1, 50) &&
+        isValidStringItemAt(tags, 6, 1, 50) &&
+        isValidStringItemAt(tags, 7, 1, 50) &&
+        isValidStringItemAt(tags, 8, 1, 50) &&
+        isValidStringItemAt(tags, 9, 1, 50) &&
+        isValidStringItemAt(tags, 10, 1, 50) &&
+        isValidStringItemAt(tags, 11, 1, 50) &&
+        isValidStringItemAt(tags, 12, 1, 50) &&
+        isValidStringItemAt(tags, 13, 1, 50) &&
+        isValidStringItemAt(tags, 14, 1, 50) &&
+        isValidStringItemAt(tags, 15, 1, 50) &&
+        isValidStringItemAt(tags, 16, 1, 50) &&
+        isValidStringItemAt(tags, 17, 1, 50) &&
+        isValidStringItemAt(tags, 18, 1, 50) &&
+        isValidStringItemAt(tags, 19, 1, 50);
+    }
+
+    function isValidHashtagList(hashtags) {
+      return hashtags is list &&
+        hashtags.size() <= 30 &&
+        isValidStringItemAt(hashtags, 0, 1, 50) &&
+        isValidStringItemAt(hashtags, 1, 1, 50) &&
+        isValidStringItemAt(hashtags, 2, 1, 50) &&
+        isValidStringItemAt(hashtags, 3, 1, 50) &&
+        isValidStringItemAt(hashtags, 4, 1, 50) &&
+        isValidStringItemAt(hashtags, 5, 1, 50) &&
+        isValidStringItemAt(hashtags, 6, 1, 50) &&
+        isValidStringItemAt(hashtags, 7, 1, 50) &&
+        isValidStringItemAt(hashtags, 8, 1, 50) &&
+        isValidStringItemAt(hashtags, 9, 1, 50) &&
+        isValidStringItemAt(hashtags, 10, 1, 50) &&
+        isValidStringItemAt(hashtags, 11, 1, 50) &&
+        isValidStringItemAt(hashtags, 12, 1, 50) &&
+        isValidStringItemAt(hashtags, 13, 1, 50) &&
+        isValidStringItemAt(hashtags, 14, 1, 50) &&
+        isValidStringItemAt(hashtags, 15, 1, 50) &&
+        isValidStringItemAt(hashtags, 16, 1, 50) &&
+        isValidStringItemAt(hashtags, 17, 1, 50) &&
+        isValidStringItemAt(hashtags, 18, 1, 50) &&
+        isValidStringItemAt(hashtags, 19, 1, 50) &&
+        isValidStringItemAt(hashtags, 20, 1, 50) &&
+        isValidStringItemAt(hashtags, 21, 1, 50) &&
+        isValidStringItemAt(hashtags, 22, 1, 50) &&
+        isValidStringItemAt(hashtags, 23, 1, 50) &&
+        isValidStringItemAt(hashtags, 24, 1, 50) &&
+        isValidStringItemAt(hashtags, 25, 1, 50) &&
+        isValidStringItemAt(hashtags, 26, 1, 50) &&
+        isValidStringItemAt(hashtags, 27, 1, 50) &&
+        isValidStringItemAt(hashtags, 28, 1, 50) &&
+        isValidStringItemAt(hashtags, 29, 1, 50);
+    }
+
+    // ===============================================================
+    // Domain Validators (called on both create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return data.keys().hasOnly([
+          'displayName', 'email', 'preferredLanguage', 'voiceEnabled',
+          'continuousMode', 'memoryEnabled', 'speechRate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'displayName', 'preferredLanguage', 'voiceEnabled',
+          'memoryEnabled', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.displayName, 1, 100) &&
+        isValidOptionalEmail(data, 'email') &&
+        isValidLanguage(data.preferredLanguage) &&
+        data.voiceEnabled is bool &&
+        (!('continuousMode' in data) || data.continuousMode is bool) &&
+        data.memoryEnabled is bool &&
+        (!('speechRate' in data) ||
+          (data.speechRate is number && data.speechRate >= 0.5 && data.speechRate <= 2.0)) &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasOnly([
+          'title', 'language', 'messageCount', 'lastMessagePreview',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'title', 'messageCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 200) &&
+        (!('language' in data) || isValidLanguage(data.language)) &&
+        data.messageCount is int &&
+        data.messageCount >= 0 &&
+        data.messageCount <= 1000000 &&
+        isValidOptionalString(data, 'lastMessagePreview', 0, 500) &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasOnly([
+          'role', 'text', 'language', 'actionTaken', 'interactionId', 'createdAt'
+        ]) &&
+        data.keys().hasAll([
+          'role', 'text', 'createdAt'
+        ]) &&
+        data.role is string &&
+        data.role in ['user', 'assistant'] &&
+        isValidString(data.text, 1, 32000) &&
+        isValidOptionalString(data, 'language', 0, 32) &&
+        isValidOptionalString(data, 'actionTaken', 0, 500) &&
+        isValidOptionalString(data, 'interactionId', 0, 128) &&
+        isValidDateTime(data.createdAt);
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasOnly([
+          'content', 'category', 'importance', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'content', 'category', 'importance', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.content, 1, 8000) &&
+        data.category is string &&
+        data.category in ['preference', 'project', 'fact', 'instruction', 'reminder'] &&
+        data.importance is int &&
+        data.importance >= 1 &&
+        data.importance <= 5 &&
+        isValidOptionalString(data, 'source', 0, 200) &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasOnly([
+          'title', 'description', 'completed', 'priority', 'dueAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'title', 'completed', 'priority', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'description', 0, 8000) &&
+        data.completed is bool &&
+        data.priority is string &&
+        data.priority in ['low', 'medium', 'high'] &&
+        isValidOptionalDueDate(data, 'dueAt') &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasOnly([
+          'title', 'content', 'pinned', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'title', 'content', 'pinned', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 200) &&
+        isValidString(data.content, 0, 8000) &&
+        data.pinned is bool &&
+        (!('tags' in data) || isValidTagList(data.tags)) &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasOnly([
+          'platform', 'title', 'caption', 'hashtags', 'scheduledFor',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'platform', 'title', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.platform is string &&
+        data.platform in ['youtube', 'instagram'] &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'caption', 0, 8000) &&
+        (!('hashtags' in data) || isValidHashtagList(data.hashtags)) &&
+        isValidOptionalDueDate(data, 'scheduledFor') &&
+        data.status is string &&
+        data.status in ['draft', 'scheduled', 'published'] &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    // ===============================================================
+    // User-Scoped Collections (strict owner-only access, no PII leaks)
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data) &&
+        isCreatedAtUnchanged();
+      allow delete: if isOwner(userId);
+
+      match /conversations/{conversationId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidConversation(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidConversation(request.resource.data) &&
+          isCreatedAtUnchanged();
+        allow delete: if isOwner(userId);
+
+        match /messages/{messageId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidMessage(request.resource.data);
+          allow update: if isOwner(userId) &&
+            isValidMessage(request.resource.data) &&
+            isCreatedAtUnchanged();
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      match /memories/{memoryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMemory(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidMemory(request.resource.data) &&
+          isCreatedAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTask(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidTask(request.resource.data) &&
+          isCreatedAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidNote(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidNote(request.resource.data) &&
+          isCreatedAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /schedules/{scheduleId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSchedule(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidSchedule(request.resource.data) &&
+          isCreatedAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Strict Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

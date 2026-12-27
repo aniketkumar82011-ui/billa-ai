@@ -1,0 +1,17 @@
+{
+  "name": "billa-ai-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency, secure Node.js 22 backend for BILLA powered by Google Gemini REST API, Firebase Auth JWKS verification, and Firestore Enterprise REST API",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "lint": "node --check src/server.js && node --check src/config.js && node --check src/services/jwtVerify.js && node --check src/services/firestoreRest.js && node --check src/services/geminiRest.js"
+  }
+}

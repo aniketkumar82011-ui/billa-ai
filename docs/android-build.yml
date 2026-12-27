@@ -1,0 +1,95 @@
+name: BILLA — Build & Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  backend-test:
+    name: Node.js Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm run lint
+      - run: npm test
+
+  android-build:
+    name: Build Android APK (Debug & Release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Check Android SDK
+        run: ls -la "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
+
+      - name: Run Android Unit Tests
+        run: |
+          set -o pipefail
+          gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-test.log
+
+      - name: Build Debug APK
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://aniket-ai-backend-311158993533.asia-southeast1.run.app' }}
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-debug.log
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BILLA-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Build Release APK
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://aniket-ai-backend-311158993533.asia-southeast1.run.app' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          fi
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-release.log
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BILLA-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Report Build Error Details
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LOG=$(grep -E "^(e: |w: |FAILURE:|> |What went wrong|Build file|Caused by:|Execution failed|FAILED)" /tmp/gradle-*.log 2>/dev/null | tail -n 80 || tail -n 80 /tmp/gradle-*.log 2>/dev/null || echo "No log")
+          gh issue create --repo "${{ github.repository }}" --title "CI Build Error (${{ github.run_id }})" --body "$(printf '```\n%s\n```' "$LOG")" || true

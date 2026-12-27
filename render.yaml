@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: billa-ai-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm run lint
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_TEXT_MODEL
+        value: gemini-helium
+      - key: GEMINI_IMAGE_MODEL
+        value: gemini-nano-banana-2.1
+      - key: GEMINI_VIDEO_MODEL
+        value: gemini-omni-1.2-flash
+      - key: FIREBASE_PROJECT_ID
+        value: total-kit-g3zd3
+      - key: FIRESTORE_DATABASE_ID
+        value: aniket-ai-db
+      - key: GNEWS_API_KEY
+        sync: false
